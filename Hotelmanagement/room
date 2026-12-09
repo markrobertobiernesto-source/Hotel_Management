@@ -1,0 +1,231 @@
+from dataclasses import dataclass
+from datetime import date, datetime
+
+
+HOTEL_ROOMS = [
+    "103 - Hotel Room",
+    "105 - Hotel Room",
+    "110 - Hotel Room",
+    "112 - Hotel Room",
+    "113 - Hotel Room",
+    "202 - Hotel Room",
+    "204 - Hotel Room",
+    "205 - Hotel Room",
+    "206 - Hotel Room",
+    "207 - Hotel Room",
+    "208 - Hotel Room",
+    "209A - Hotel Room",
+    "209B - Hotel Room",
+    "209C - Hotel Room",
+]
+
+ADMIN_PASSWORD = "admin123"
+
+
+@dataclass
+class Reservation:
+    id: int
+    room_name: str
+    date: str
+    time_range: str
+    purpose: str
+    status: str = "Pending"
+
+
+class HotelManagementReservationCLI:
+    def __init__(self) -> None:
+        self.reservations: list[Reservation] = []
+
+    def _next_id(self) -> int:
+        if not self.reservations:
+            return 1
+        return max(r.id for r in self.reservations) + 1
+
+    def _authenticate_admin(self) -> bool:
+        password = input("Enter Admin Password: ").strip()
+        if password == ADMIN_PASSWORD:
+            return True
+        print("Access Denied: Wrong Password.")
+        return False
+
+    def _select_room(self) -> str:
+        print("\nAvailable Hotel Rooms:")
+        for idx, room in enumerate(HOTEL_ROOMS, start=1):
+            print(f"  {idx}. {room}")
+
+        while True:
+            choice = input("Select room number: ").strip()
+            if choice.isdigit():
+                index = int(choice) - 1
+                if 0 <= index < len(HOTEL_ROOMS):
+                    return HOTEL_ROOMS[index]
+            print("Invalid selection. Please enter a valid room number from the list.")
+
+    # Validation para sa Date: bawal ang invalid text, past dates, at lampas 2030
+    def _input_valid_date(self) -> str:
+        while True:
+            date_str = input("Date (YYYY-MM-DD, e.g., 2026-12-15): ").strip()
+            try:
+                parsed_date = datetime.strptime(date_str, "%Y-%m-%d").date()
+                if parsed_date < date.today():
+                    print("Invalid date! Past dates are not allowed. Enter today or a future date.")
+                    continue
+                if parsed_date.year > 2030:
+                    print("Invalid year! Please enter a year between 2026 and 2030.")
+                    continue
+                return parsed_date.strftime("%Y-%m-%d")
+            except ValueError:
+                print("Invalid date! Use format YYYY-MM-DD and a real calendar date (e.g., 2026-12-15).")
+
+    # Helper para i-parse ang isang time string (hal. "1:00 PM" or "01:00 PM")
+    def _parse_single_time(self, time_str: str):
+        for fmt in ("%I:%M %p", "%I:%M%p"):
+            try:
+                return datetime.strptime(time_str.strip().upper(), fmt).time()
+            except ValueError:
+                continue
+        return None
+
+    # Validation para sa Time Range (hal. "1:00 PM - 4:00 PM")
+    def _input_valid_time_range(self) -> str:
+        while True:
+            raw = input("Time range (e.g., 1:00 PM - 4:00 PM): ").strip()
+            if "-" not in raw:
+                print("Invalid time format! Use start - end format like: 1:00 PM - 4:00 PM")
+                continue
+
+            parts = raw.split("-")
+            if len(parts) != 2:
+                print("Invalid time format! Use only one '-' like: 1:00 PM - 4:00 PM")
+                continue
+
+            start_time = self._parse_single_time(parts[0])
+            end_time = self._parse_single_time(parts[1])
+
+            if start_time is None or end_time is None:
+                print("Invalid time! Use valid 12-hour format with AM/PM (e.g., 1:00 PM - 4:00 PM).")
+                continue
+
+            if end_time <= start_time:
+                print("Invalid time range! End time must be later than start time.")
+                continue
+
+            return f"{start_time.strftime('%I:%M %p').lstrip('0')} - {end_time.strftime('%I:%M %p').lstrip('0')}"
+
+    # C - CREATE
+    def create_reservation(self) -> None:
+        print("\n--- Create Reservation ---")
+        room_name = self._select_room()
+        valid_date = self._input_valid_date()
+        time_range = self._input_valid_time_range()
+
+        while True:
+            purpose = input("Purpose: ").strip()
+            if purpose:
+                break
+            print("Purpose cannot be empty.")
+
+        new_id = self._next_id()
+        reservation = Reservation(
+            id=new_id,
+            room_name=room_name,
+            date=valid_date,
+            time_range=time_range,
+            purpose=purpose,
+            status="Pending",
+        )
+        self.reservations.append(reservation)
+        print(f"Saved! Reservation ID: {new_id} (Status: Pending)")
+
+    # R - READ
+    def view_reservations(self) -> None:
+        print("\n--- All Reservations ---")
+        if not self.reservations:
+            print("No reservations found.")
+            return
+
+        print(f"{'ID':<4} | {'Room Name':<40} | {'Date':<12} | {'Time Range':<21} | {'Purpose':<20} | {'Status':<10}")
+        print("-" * 124)
+        for r in self.reservations:
+            print(f"{r.id:<4} | {r.room_name:<40} | {r.date:<12} | {r.time_range:<21} | {r.purpose:<20} | {r.status:<10}")
+
+    # U - UPDATE (Admin Approve by ID - may automatic table view)
+    def approve_reservation(self) -> None:
+        print("\n--- Admin: Approve Reservation ---")
+        if not self._authenticate_admin():
+            return
+
+        self.view_reservations()
+        if not self.reservations:
+            return
+
+        id_str = input("\nEnter ID to Approve: ").strip()
+        try:
+            target_id = int(id_str)
+        except ValueError:
+            print("Invalid ID input.")
+            return
+
+        for r in self.reservations:
+            if r.id == target_id:
+                r.status = "Approved"
+                print(f"ID {target_id} Approved!")
+                return
+
+        print("ID not found!")
+
+    # D - DELETE (Admin Delete by ID - may automatic table view)
+    def delete_reservation(self) -> None:
+        print("\n--- Admin: Delete Reservation ---")
+        if not self._authenticate_admin():
+            return
+
+        self.view_reservations()
+        if not self.reservations:
+            return
+
+        id_str = input("\nEnter ID to Delete: ").strip()
+        try:
+            target_id = int(id_str)
+        except ValueError:
+            print("Invalid ID input.")
+            return
+
+        for i, r in enumerate(self.reservations):
+            if r.id == target_id:
+                del self.reservations[i]
+                print(f"ID {target_id} Deleted.")
+                return
+
+        print("ID not found!")
+
+    def run(self) -> None:
+        while True:
+            print("\n==========================================")
+            print("   Hotel Management Reservation System (CLI)")
+            print("==========================================")
+            print("[1] Create Reservation")
+            print("[2] View Reservations")
+            print("[3] Admin: Approve ID")
+            print("[4] Admin: Delete ID")
+            print("[5] Exit")
+            choice = input("Choose an option (1-5): ").strip()
+
+            if choice == "1":
+                self.create_reservation()
+            elif choice == "2":
+                self.view_reservations()
+            elif choice == "3":
+                self.approve_reservation()
+            elif choice == "4":
+                self.delete_reservation()
+            elif choice == "5":
+                print("Exiting program. Goodbye!")
+                break
+            else:
+                print("Invalid choice. Please pick 1 to 5.")
+
+
+if __name__ == "__main__":
+    app = HotelManagementReservationCLI()
+    app.run()
